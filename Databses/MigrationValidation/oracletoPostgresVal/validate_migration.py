@@ -150,6 +150,47 @@ def pg_snapshot(conn: psycopg.Connection, schema: str) -> dict:
 
     return tables
 
+def pg_snapshot_v1(conn: psycopg.Connection, schema: str) -> dict:
+    """
+    Get table and column info from PostgreSQL via system catalogs.
+    Includes regular ('r') and partitioned ('p') tables regardless of schema casing.
+    Returns: {table_lower: {"name": real_name, "columns": set(col_lower)}}
+    """
+    cur = conn.execute(
+        """
+        SELECT c.relname
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE LOWER(n.nspname) = LOWER(%s)
+          AND c.relkind IN ('r', 'p')
+          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND n.nspname NOT LIKE 'pg_toast%%'
+        ORDER BY c.relname
+        """,
+        (schema,),
+    )
+    tables = {t.lower(): {"name": t, "columns": set()} for (t,) in cur}
+
+    cur = conn.execute(
+        """
+        SELECT c.relname AS table_name, a.attname AS column_name
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE LOWER(n.nspname) = LOWER(%s)
+          AND c.relkind IN ('r', 'p')
+          AND a.attnum > 0
+          AND NOT a.attisdropped
+        ORDER BY c.relname, a.attnum
+        """,
+        (schema,),
+    )
+    for t, col in cur:
+        t_lower = t.lower()
+        if t_lower in tables:
+            tables[t_lower]["columns"].add(col.lower())
+
+    return tables
 
 def oracle_count(conn: oracledb.Connection, schema: str, table: str) -> int:
     """Get row count from Oracle table."""
@@ -182,7 +223,7 @@ def collect_pg_data(
         print(f"  ✅ Connected to PostgreSQL: {pg_ver} | DB: {cfg['pg_database']} | Schema: {schema}")
 
         print("  📊 Analyzing PostgreSQL schema...")
-        pg_tables = pg_snapshot(pg, schema)
+        pg_tables = pg_snapshot_v1(pg, schema)
         pg_snap_file = save_snapshot_table_file(
             snapshot=pg_tables,
             out_path=Path("snapshots") / f"pg_{schema}.txt",

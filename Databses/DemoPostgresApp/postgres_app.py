@@ -1,6 +1,8 @@
+import argparse
 import os
 
 import psycopg
+from psycopg import sql
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -63,14 +65,40 @@ def list_all_tables() -> None:
     print(f"\nTotal: {grand_total} table(s) across {len(databases)} database(s)")
 
 
+def list_rows(dbname: str, table: str, schema: str = "public", limit: int = 20) -> None:
+    query = sql.SQL("SELECT * FROM {} LIMIT %s").format(sql.Identifier(schema, table))
+    count_query = sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(schema, table))
+
+    with get_connection(dbname) as conn:
+        total = conn.execute(count_query).fetchone()[0]
+        cur = conn.execute(query, (limit,))
+        columns = [desc.name for desc in cur.description]
+        rows = cur.fetchall()
+
+    print(f"[{dbname}] {schema}.{table}: showing {len(rows)} of {total} row(s)")
+    print(" | ".join(columns))
+    for row in rows:
+        print(" | ".join("NULL" if v is None else str(v) for v in row))
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Inspect a PostgreSQL instance.")
+    parser.add_argument("--db", help="Database to read rows from (default: PGDATABASE)")
+    parser.add_argument("--schema", default="public", help="Schema of the table (default: public)")
+    parser.add_argument("--table", help="List rows from this table instead of listing all tables")
+    parser.add_argument("--limit", type=int, default=20, help="Max rows to print (default: 20)")
+    args = parser.parse_args()
+
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute("SELECT version(), current_database(), current_user")
         version, db, user = cur.fetchone()
         print(f"Connected to '{db}' as '{user}'")
         print(version)
 
-    list_all_tables()
+    if args.table:
+        list_rows(args.db or os.environ["PGDATABASE"], args.table, args.schema, args.limit)
+    else:
+        list_all_tables()
 
 
 if __name__ == "__main__":

@@ -183,6 +183,14 @@ def collect_pg_data(
 
         print("  📊 Analyzing PostgreSQL schema...")
         pg_tables = pg_snapshot(pg, schema)
+        pg_snap_file = save_snapshot_table_file(
+            snapshot=pg_tables,
+            out_path=Path("snapshots") / f"pg_{schema}.txt",
+            source_label="PostgreSQL",
+            schema=schema,
+            include_columns=True,
+        )
+        print(f"     📄 Saved PG snapshot table -> {pg_snap_file}")
         print(f"     Found {len(pg_tables)} table(s) in schema '{schema}'")
 
         target_names = sorted(wanted_tables) if wanted_tables is not None else sorted(pg_tables)
@@ -220,6 +228,14 @@ def _run_oracle_collection_once(
 
         print("  📊 Analyzing Oracle schema...")
         ora_tables = oracle_snapshot(ora, schema)
+        ora_snap_file = save_snapshot_table_file(
+            snapshot=ora_tables,
+            out_path=Path("snapshots") / f"oracle_{schema}.txt",
+            source_label="Oracle",
+            schema=schema,
+            include_columns=True,
+        )
+        print(f"     📄 Saved Oracle snapshot table -> {ora_snap_file}")
         print(f"     Found {len(ora_tables)} table(s) in schema '{schema}'")
 
         target_names = sorted(wanted_tables) if wanted_tables is not None else sorted(ora_tables)
@@ -368,6 +384,80 @@ def compare_and_report(
     print(f"  📋 Summary: {total} table(s) | {passed} ✅  | {failures} ❌")
     print("=" * 100 + "\n")
     return failures
+
+from pathlib import Path
+
+
+def _format_snapshot_table(
+    source_label: str,
+    schema: str,
+    snapshot: dict,
+    include_columns: bool = True,
+) -> str:
+    """
+    Render a schema snapshot dict ({table_lower: {"name": real_name, "columns": set}})
+    as a fixed-width text table suitable for manual inspection and diffing.
+    """
+    rows: list[tuple[str, str, int, str]] = []
+    for table_key in sorted(snapshot.keys()):
+        meta = snapshot[table_key]
+        real_name = meta.get("name", table_key)
+        cols = sorted(c.lower() for c in meta.get("columns", set()))
+        col_summary = ", ".join(cols) if include_columns else ""
+        rows.append((table_key, real_name, len(cols), col_summary))
+
+    key_w = max([len("TABLE (NORM)"), *(len(r[0]) for r in rows)])
+    real_w = max([len("SOURCE_NAME"), *(len(r[1]) for r in rows)])
+    cnt_w = max([len("COLS"), *(len(str(r[2])) for r in rows)])
+
+    header_parts = [
+        f"{'TABLE (NORM)':<{key_w}}",
+        f"{'SOURCE_NAME':<{real_w}}",
+        f"{'COLS':>{cnt_w}}",
+    ]
+    if include_columns:
+        header_parts.append("COLUMNS")
+
+    header = "  ".join(header_parts)
+    divider = "-" * max(len(header), 80)
+
+    lines = [
+        f"Snapshot Source : {source_label}",
+        f"Schema          : {schema}",
+        f"Total Tables    : {len(rows)}",
+        divider,
+        header,
+        divider,
+    ]
+
+    for t_norm, t_real, col_count, col_list in rows:
+        base = f"{t_norm:<{key_w}}  {t_real:<{real_w}}  {col_count:>{cnt_w}}"
+        if include_columns:
+            lines.append(f"{base}  {col_list}")
+        else:
+            lines.append(base)
+
+    lines.append(divider)
+    return "\n".join(lines) + "\n"
+
+
+def save_snapshot_table_file(
+    snapshot: dict,
+    out_path: Path,
+    source_label: str,
+    schema: str,
+    include_columns: bool = True,
+) -> Path:
+    """Write a snapshot dictionary to a text table file and return the path."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    rendered = _format_snapshot_table(
+        source_label=source_label,
+        schema=schema,
+        snapshot=snapshot,
+        include_columns=include_columns,
+    )
+    out_path.write_text(rendered, encoding="utf-8")
+    return out_path
 
 
 def main() -> None:

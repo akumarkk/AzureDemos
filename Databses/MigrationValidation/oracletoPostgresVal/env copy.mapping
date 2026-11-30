@@ -1,0 +1,28 @@
+# Maps standard parameter names (left) to the environment variable names (right)
+# that actually exist on your machine / in .env. Add sections as needed.
+
+[QA]
+oracle_host         = ORACLE_QA_HOST
+oracle_port         = ORACLE_QA_PORT
+oracle_user         = 
+oracle_password     = 
+oracle_service_name = ORACLE_QA_SERVICE_NAME
+pg_host             = PG_QA_HOST
+pg_port             = PG_QA_PORT
+pg_database         = PG_QA_DATABASE
+pg_user             = 
+pg_password         = 
+pg_sslmode          = PG_QA_SSLMODE
+
+[DEV]
+oracle_host         = ORACLE_DEV_HOST
+oracle_port         = ORACLE_DEV_PORT
+oracle_user         = ORACLE_DEV_USER
+oracle_password     = ORACLE_DEV_PASSWORD
+oracle_service_name = ORACLE_DEV_SERVICE_NAME
+pg_host             = PG_DEV_HOST
+pg_port             = PG_DEV_PORT
+pg_database         = PG_DEV_DATABASE
+pg_user             = PG_DEV_USER
+pg_password         = PG_DEV_PASSWORD
+pg_sslmode          = PG_DEV_SSLMODE

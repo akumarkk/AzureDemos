@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": {
+      "value": "eastus"
+    },
+    "acrName": {
+      "value": "acrkeycloakdev01"
+    },
+    "identityName": {
+      "value": "id-keycloak-acr-pull-dev"
+    },
+    "postgresServerName": {
+      "value": "pg-keycloak-dev-01"
+    },
+    "postgresDbName": {
+      "value": "keycloak"
+    },
+    "postgresAdminUser": {
+      "value": "kcadmin"
+    }
+  }
+}

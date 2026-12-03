@@ -1,9 +1,15 @@
 # Azure DevOps Pipeline: Provision Azure infra via ARM templates and deploy
 # a demo Keycloak container to Azure Container Instances (ACI).
 #
-# Required Pipeline / Variable Group secrets:
-#   - POSTGRES_ADMIN_PASSWORD
-#   - KC_BOOTSTRAP_ADMIN_PASSWORD
+# Required Azure DevOps Pipeline / Variable Group variables:
+#   - AZURE_SERVICE_CONNECTION : Azure Resource Manager service connection name
+#   - AZURE_RESOURCE_GROUP     : Target Azure resource group (e.g. from pipeline vars)
+#   - AZURE_KEY_VAULT_NAME     : Key Vault holding PostgreSQL credentials
+#   - KC_BOOTSTRAP_ADMIN_PASSWORD (secret) : Initial Keycloak admin password
+#
+# Key Vault secrets fetched at runtime:
+#   - keycloak-pg-su (PostgreSQL admin username)
+#   - keycloak-pg-pd (PostgreSQL admin password)
 
 trigger:
   branches:
@@ -21,9 +27,7 @@ pool:
   vmImage: ubuntu-latest
 
 variables:
-  azureServiceConnection: 'azure-service-connection'
   environment: 'dev'
-  resourceGroup: 'rg-demo'
   location: 'eastus'
   imageName: 'keycloak'
 
@@ -36,22 +40,32 @@ stages:
         steps:
           - checkout: self
 
+          - task: AzureKeyVault@2
+            displayName: 'Fetch PostgreSQL credentials from Key Vault'
+            inputs:
+              azureSubscription: $(AZURE_SERVICE_CONNECTION)
+              KeyVaultName: $(AZURE_KEY_VAULT_NAME)
+              SecretsFilter: 'keycloak-pg-su,keycloak-pg-pd'
+              RunAsPreJob: false
+
           - task: AzureCLI@2
             name: InfraOutputs
             displayName: 'Deploy infra ARM template'
             inputs:
-              azureSubscription: $(azureServiceConnection)
+              azureSubscription: $(AZURE_SERVICE_CONNECTION)
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
                 set -euo pipefail
-                az group create --name "$(resourceGroup)" --location "$(location)" --output none
+                az group create --name "$(AZURE_RESOURCE_GROUP)" --location "$(location)" --output none
 
                 OUTPUTS=$(az deployment group create \
-                  --resource-group "$(resourceGroup)" \
+                  --resource-group "$(AZURE_RESOURCE_GROUP)" \
                   --template-file Deployment/Arm/infra.json \
                   --parameters Deployment/Arm/parameters/$(environment)/infra.parameters.json \
-                  --parameters postgresAdminPassword="$(POSTGRES_ADMIN_PASSWORD)" \
+                  --parameters \
+                    postgresAdminUser="$(keycloak-pg-su)" \
+                    postgresAdminPassword="$(keycloak-pg-pd)" \
                   --query "properties.outputs" \
                   --output json)
 
@@ -79,7 +93,7 @@ stages:
           - task: AzureCLI@2
             displayName: 'Build and push image via ACR'
             inputs:
-              azureSubscription: $(azureServiceConnection)
+              azureSubscription: $(AZURE_SERVICE_CONNECTION)
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
@@ -106,16 +120,24 @@ stages:
         steps:
           - checkout: self
 
+          - task: AzureKeyVault@2
+            displayName: 'Fetch PostgreSQL credentials from Key Vault'
+            inputs:
+              azureSubscription: $(AZURE_SERVICE_CONNECTION)
+              KeyVaultName: $(AZURE_KEY_VAULT_NAME)
+              SecretsFilter: 'keycloak-pg-su,keycloak-pg-pd'
+              RunAsPreJob: false
+
           - task: AzureCLI@2
             displayName: 'Deploy ACI ARM template'
             inputs:
-              azureSubscription: $(azureServiceConnection)
+              azureSubscription: $(AZURE_SERVICE_CONNECTION)
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
                 set -euo pipefail
                 KEYCLOAK_URL=$(az deployment group create \
-                  --resource-group "$(resourceGroup)" \
+                  --resource-group "$(AZURE_RESOURCE_GROUP)" \
                   --template-file Deployment/Arm/aci.json \
                   --parameters Deployment/Arm/parameters/$(environment)/aci.parameters.json \
                   --parameters \
@@ -123,7 +145,8 @@ stages:
                     acrLoginServer="$(acrLoginServer)" \
                     identityId="$(identityId)" \
                     postgresFqdn="$(postgresFqdn)" \
-                    postgresAdminPassword="$(POSTGRES_ADMIN_PASSWORD)" \
+                    postgresAdminUser="$(keycloak-pg-su)" \
+                    postgresAdminPassword="$(keycloak-pg-pd)" \
                     kcBootstrapAdminPassword="$(KC_BOOTSTRAP_ADMIN_PASSWORD)" \
                   --query "properties.outputs.keycloakUrl.value" \
                   --output tsv)

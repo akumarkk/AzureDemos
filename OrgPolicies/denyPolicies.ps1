@@ -12,11 +12,13 @@ param (
 )
 
 $ErrorActionPreference = "Stop"
+$SubId = $SubscriptionId
+$MyOid = if ($ObjectId) { $ObjectId } else { (Get-AzContext).Account.Id }
 
 Set-AzContext -SubscriptionId $SubId | Out-Null
 
 Write-Host "`n--- 1. YOUR RBAC ROLE RESTRICTIONS ---" -ForegroundColor Yellow
-Get-AzRoleAssignment -Scope "/subscriptions/$SubId" -ObjectId $MyOid -ExpandPrincipalGroups | ForEach-Object {
+Get-AzRoleAssignment -ObjectId $MyOid -ExpandPrincipalGroups | ForEach-Object {
     $RoleDef = Get-AzRoleDefinition -Name $_.RoleDefinitionName
     [PSCustomObject]@{
         Role           = $_.RoleDefinitionName

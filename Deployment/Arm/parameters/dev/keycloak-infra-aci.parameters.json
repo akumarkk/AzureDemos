@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": {
+      "value": "eastus"
+    },
+    "containerGroupName": {
+      "value": "aci-keycloak-dev"
+    },
+    "dnsNameLabel": {
+      "value": "keycloak-dev-01"
+    },
+    "cpu": {
+      "value": 1
+    },
+    "memoryInGB": {
+      "value": 2
+    },
+    "postgresDbName": {
+      "value": "keycloak"
+    },
+    "postgresAdminUser": {
+      "value": "kcadmin"
+    },
+    "kcBootstrapAdminUser": {
+      "value": "admin"
+    }
+  }
+}

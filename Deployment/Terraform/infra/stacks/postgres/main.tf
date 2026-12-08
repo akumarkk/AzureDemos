@@ -1,5 +1,5 @@
 module "postgres" {
-  source = "../modules/postgres-flexible"
+  source = "../../modules/postgres-flexible"
 
   server_name            = var.server_name
   resource_group_name    = var.resource_group_name

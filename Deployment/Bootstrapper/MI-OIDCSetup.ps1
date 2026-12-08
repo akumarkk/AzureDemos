@@ -20,6 +20,18 @@ function Assert-AzSuccess {
     if ($LASTEXITCODE -ne 0) { throw "az CLI failed: $Step (exit code $LASTEXITCODE)" }
 }
 
+# Runs an az command without stopping the script when az writes to stderr.
+# Returns @{ Ok = <bool>; Out = <stdout text>; Err = <stderr text> }.
+function Invoke-AzSafe {
+    param([Parameter(Mandatory = $true)][string[]]$Arguments)
+    $ErrorActionPreference = "Continue"      # local to this function
+    $out = & az @Arguments 2>&1
+    $ok  = ($LASTEXITCODE -eq 0)
+    $text = ($out | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | Out-String).Trim()
+    $err  = ($out | Where-Object { $_ -is    [System.Management.Automation.ErrorRecord] } | ForEach-Object { $_.ToString() }) -join ' '
+    return @{ Ok = $ok; Out = $text; Err = $err }
+}
+
 function Ensure-ResourceProvider {
     param([Parameter(Mandatory = $true)][string]$Namespace)
 
@@ -108,10 +120,16 @@ function Ensure-TerraformStateStorage {
     $subs = @($current) + @(az account list --query "[?state=='Enabled'].id" -o tsv | Where-Object { $_ -ne $current })
     $sa = $null
     foreach ($sub in $subs) {
-        $sa = az storage account list --subscription $sub `
-            --query "[?name=='$StorageAccountName'] | [0].{id:id, rg:resourceGroup, sub:'$sub'}" -o json | ConvertFrom-Json
-        Assert-AzSuccess "look up storage account $StorageAccountName in $sub"
-        if ($sa) { break }
+        $r = Invoke-AzSafe @("storage", "account", "list", "--subscription", $sub,
+            "--query", "[?name=='$StorageAccountName'] | [0].{id:id, rg:resourceGroup, sub:'$sub'}", "-o", "json")
+        if (-not $r.Ok) {
+            Write-Warning "Skipping subscription $sub (cannot list storage accounts): $($r.Err)"
+            continue
+        }
+        if ($r.Out -and $r.Out -ne "null") {
+            $sa = $r.Out | ConvertFrom-Json
+            break
+        }
     }
 
     if ($sa) {
@@ -147,30 +165,70 @@ function Ensure-TerraformStateStorage {
     return $sa.id
 }
 
-function Ensure-RoleAssignment {
+function Ensure-RoleAssignmentSafe {
     param(
-        [Parameter(Mandatory = $true)][string]$PrincipalId,
-        [Parameter(Mandatory = $true)][string]$Role,
-        [Parameter(Mandatory = $true)][string]$Scope
+        [Parameter(Mandatory = $true)] [string]$PrincipalId,
+        [Parameter(Mandatory = $true)] [string]$RoleName,
+        [Parameter(Mandatory = $true)] [string]$Scope
     )
 
-    $count = az role assignment list --assignee $PrincipalId --role $Role --scope $Scope `
-        --query "length(@)" -o tsv
-    Assert-AzSuccess "list '$Role' assignments"
+    $ErrorActionPreference = "Continue"   # local: az stderr warnings must not count as failures
 
-    if ([int]$count -eq 0) {
-        Write-Host "Assigning '$Role' on '$Scope'..."
-        az role assignment create --assignee-object-id $PrincipalId `
-            --assignee-principal-type ServicePrincipal --role $Role --scope $Scope | Out-Null
-        Assert-AzSuccess "assign '$Role' on $Scope"
+    $existing = $null
+    $listOk = $false
+
+    try {
+        $out = & az role assignment list `
+            --assignee $PrincipalId `
+            --role $RoleName `
+            --scope $Scope `
+            --query "[].id" -o tsv 2>&1
+
+        if ($LASTEXITCODE -eq 0) {
+            $listOk = $true
+            $existing = ($out | Out-String).Trim()
+        }
+        else {
+            Write-Warning "Could not list '$RoleName' assignments on '$Scope' (exit code $LASTEXITCODE): $($out -join ' ')"
+        }
+    }
+    catch {
+        Write-Warning "Could not list '$RoleName' assignments on '$Scope': $($_.Exception.Message)"
+    }
+
+    if ($listOk -and -not [string]::IsNullOrWhiteSpace($existing)) {
+        Write-Host "Role '$RoleName' already assigned on '$Scope'."
+        return
+    }
+
+    try {
+        $createOut = & az role assignment create `
+            --assignee-object-id $PrincipalId `
+            --assignee-principal-type ServicePrincipal `
+            --role $RoleName `
+            --scope $Scope 2>&1
+
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Could not assign '$RoleName' on '$Scope' (exit code $LASTEXITCODE): $($createOut -join ' '). Have an Owner/User Access Administrator run this with PrincipalId '$PrincipalId'."
+        }
+        else {
+            Write-Host "Assigned '$RoleName' on '$Scope'."
+        }
+    }
+    catch {
+        Write-Warning "Could not assign '$RoleName' on '$Scope': $($_.Exception.Message). Have an Owner/User Access Administrator run this with PrincipalId '$PrincipalId'."
     }
 }
 
 # 1. Select subscription; resolve a name (e.g. 'ITSDev') to its GUID for ARM scopes
 az account set --subscription $SubscriptionId
 Assert-AzSuccess "set subscription $SubscriptionId"
-$SubscriptionId = az account show --query id -o tsv
-$TenantId       = az account show --query tenantId -o tsv
+$SubscriptionGuid = (az account show --query id -o tsv).Trim()
+if ([string]::IsNullOrWhiteSpace($SubscriptionGuid)) {
+    throw "SubscriptionGuid is empty. Run 'az account set --subscription <GUID>' first."
+}
+$TenantId = (az account show --query tenantId -o tsv).Trim()
+$RgScope  = "/subscriptions/$SubscriptionGuid/resourceGroups/$ResourceGroup"
 
 # 2. Resource providers used below
 foreach ($ns in "Microsoft.ManagedIdentity", "Microsoft.Storage") {
@@ -189,16 +247,14 @@ $StateSaId = Ensure-TerraformStateStorage -ResourceGroupName $StateRg -StorageAc
     -ContainerName $StateContainer -Region $Location
 
 # 6. RBAC for the identity
-Ensure-RoleAssignment -PrincipalId $Identity.principalId -Role "Contributor" `
-    -Scope "/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroup"
+Ensure-RoleAssignmentSafe -PrincipalId $Identity.principalId -RoleName "Contributor" -Scope $RgScope
 if ($StateSaId) {
-    Ensure-RoleAssignment -PrincipalId $Identity.principalId -Role "Storage Blob Data Contributor" `
-        -Scope $StateSaId
+    Ensure-RoleAssignmentSafe -PrincipalId $Identity.principalId -RoleName "Storage Blob Data Contributor" -Scope $StateSaId
 }
 
 # 7. Values for GitHub Actions
 Write-Host ""
 Write-Host "AZURE_CLIENT_ID=$($Identity.clientId)"
 Write-Host "AZURE_TENANT_ID=$TenantId"
-Write-Host "AZURE_SUBSCRIPTION_ID=$SubscriptionId"
+Write-Host "AZURE_SUBSCRIPTION_ID=$SubscriptionGuid"
 Write-Host "MANAGED_IDENTITY_PRINCIPAL_ID=$($Identity.principalId)"

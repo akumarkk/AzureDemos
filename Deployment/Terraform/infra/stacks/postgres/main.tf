@@ -6,7 +6,7 @@ module "postgres" {
   location               = var.location
   administrator_login    = var.administrator_login
   administrator_password = var.administrator_password
-  sku_name               = "B_Standard_B1ms"
+  sku_name               = "B_Standard_B2s"
   storage_mb             = 32768
   backup_retention_days  = 7
   zone                   = "1"

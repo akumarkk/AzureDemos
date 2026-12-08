@@ -1,6 +1,6 @@
 server_name           = "pg-akris-dev-001"
 resource_group_name   = "rg-demo-akris"
-location              = "Central US"
+location              = "East US 2"
 postgres_version      = "16"
 administrator_login   = "pgadmin"
 sku_name              = "B_Standard_B1ms"

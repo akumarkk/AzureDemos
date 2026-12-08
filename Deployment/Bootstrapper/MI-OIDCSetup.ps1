@@ -78,17 +78,25 @@ function Ensure-TerraformStateStorage {
         --allow-blob-public-access false | Out-Null
     }
 
-  $null = az storage container show `
-    --name $ContainerName `
-    --account-name $StorageAccountName `
-    --auth-mode login 2>$null
-  if ($LASTEXITCODE -ne 0) {
+    $containerExists = $true
+    try {
+    $null = az storage container show `
+        --name $ContainerName `
+        --account-name $StorageAccountName `
+        --auth-mode login 2>$null
+    if ($LASTEXITCODE -ne 0) { $containerExists = $false }
+    }
+    catch {
+    $containerExists = $false
+    }
+
+    if (-not $containerExists) {
     Write-Host "Creating blob container '$ContainerName' in '$StorageAccountName'..."
     az storage container create `
-      --name $ContainerName `
-      --account-name $StorageAccountName `
-      --auth-mode login | Out-Null
-  }
+        --name $ContainerName `
+        --account-name $StorageAccountName `
+        --auth-mode login | Out-Null
+    }
 
   return (az storage account show `
     --name $StorageAccountName `

@@ -132,21 +132,28 @@ catch {
   $ficName = "github-$GitHubRepo-env-$GitHubEnv"
   $subject = "repo:$GitHubOrg/${GitHubRepo}:environment:$GitHubEnv"
 
-  $null = az identity federated-credential show `
-    --name $ficName `
-    --identity-name $Name `
-    --resource-group $ResourceGroupName 2>$null
+  $ficExists = $true
+    try {
+    $null = az identity federated-credential show `
+        --name $ficName `
+        --identity-name $Name `
+        --resource-group $ResourceGroupName 2>$null
+    if ($LASTEXITCODE -ne 0) { $ficExists = $false }
+    }
+    catch {
+    $ficExists = $false
+    }
 
-  if ($LASTEXITCODE -ne 0) {
+    if (-not $ficExists) {
     Write-Host "Creating federated identity credential '$ficName' ($subject)..."
     az identity federated-credential create `
-      --name $ficName `
-      --identity-name $Name `
-      --resource-group $ResourceGroupName `
-      --issuer "https://token.actions.githubusercontent.com" `
-      --subject $subject `
-      --audience "api://AzureADTokenExchange" | Out-Null
-  }
+        --name $ficName `
+        --identity-name $Name `
+        --resource-group $ResourceGroupName `
+        --issuer "https://token.actions.githubusercontent.com" `
+        --subject $subject `
+        --audience "api://AzureADTokenExchange" | Out-Null
+    }
 
   return @{
     ClientId    = $clientId

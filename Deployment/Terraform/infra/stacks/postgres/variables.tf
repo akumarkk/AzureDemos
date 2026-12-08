@@ -46,6 +46,7 @@ variable "backup_retention_days" {
 
 variable "zone" {
   type        = string
+  default     = null
   description = "Availability zone for the primary server."
 }
 

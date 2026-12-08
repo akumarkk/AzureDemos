@@ -6,7 +6,7 @@ administrator_login   = "pgadmin"
 sku_name              = "B_Standard_B1ms"
 storage_mb            = 32768
 backup_retention_days = 7
-zone                  = "1"
+# zone                  = "1"
 
 tags = {
   Environment = "Dev"

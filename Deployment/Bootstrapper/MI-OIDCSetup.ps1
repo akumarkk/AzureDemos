@@ -20,7 +20,7 @@ param(
   [string]$Location = "eastus2",
   [string]$StateContainer = "tfstate",
   [string]$GhEnv = "dev",
-  [string]$IdentityName = "id-gh-oidc-tf-deploy"
+  [string]$IdentityName = "craft-ak-gh-oidc-tf-deploy"
 )
 
 $ErrorActionPreference = "Stop"
@@ -58,17 +58,25 @@ function Ensure-TerraformStateStorage {
 
   Ensure-ResourceGroup -Name $ResourceGroupName -Region $Region
 
-  $null = az storage account show --name $StorageAccountName --resource-group $ResourceGroupName 2>$null
-  if ($LASTEXITCODE -ne 0) {
-    Write-Host "Creating state storage account '$StorageAccountName'..."
+ $storageExists = $true
+    try {
+    $null = az storage account show --name $StorageAccountName --resource-group $ResourceGroupName 2>$null
+    if ($LASTEXITCODE -ne 0) { $storageExists = $false }
+    }
+    catch {
+    $storageExists = $false
+    }
+
+    if (-not $storageExists) {
+    Write-Host "Creating state storage account '$StorageAccountName' in '$ResourceGroupName'..."
     az storage account create `
-      --name $StorageAccountName `
-      --resource-group $ResourceGroupName `
-      --location $Region `
-      --sku Standard_LRS `
-      --min-tls-version TLS1_2 `
-      --allow-blob-public-access false | Out-Null
-  }
+        --name $StorageAccountName `
+        --resource-group $ResourceGroupName `
+        --location $Region `
+        --sku Standard_LRS `
+        --min-tls-version TLS1_2 `
+        --allow-blob-public-access false | Out-Null
+    }
 
   $null = az storage container show `
     --name $ContainerName `

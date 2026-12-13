@@ -1,6 +1,13 @@
 name: Terraform Dev & Prod Pipeline
 
 on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Stages to run"
+        type: choice
+        options: [dev, dev+prod]
+        default: dev
   push:
     branches:
       - dev
@@ -52,14 +59,17 @@ jobs:
 
       - name: Terraform Apply (dev)
         id: apply
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'))
         run: terraform apply -input=false -auto-approve dev.tfplan
 
   stage_prod:
     name: Stage - prod
     runs-on: ubuntu-latest
     needs: stage_dev
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.stage_dev.result == 'success')
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.stage_dev.result == 'success') ||
+      (github.event_name == 'workflow_dispatch' && inputs.target == 'dev+prod' && github.ref == 'refs/heads/main' && needs.stage_dev.result == 'success')
     environment: prod
 
     steps:
@@ -87,6 +97,6 @@ jobs:
         run: terraform plan -input=false -no-color -out=prod.tfplan
 
       - name: Terraform Apply (prod)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         run: terraform apply -input=false -auto-approve prod.tfplan
         id: apply

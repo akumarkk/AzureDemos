@@ -1,0 +1,34 @@
+# Local .terraform directory (downloaded providers and modules)
+.terraform/
+.terraform.lock.hcl
+
+# Terraform state files (keep state in a remote backend, not Git)
+*.tfstate
+*.tfstate.*
+
+# Saved plan files (can contain sensitive values and environment details)
+*.tfplan
+*.tfplan.json
+dev.tfplan
+prod.tfplan
+
+# Crash log files
+crash.log
+crash.*.log
+
+# Variable files that may hold secrets or local overrides
+*.tfvars
+*.tfvars.json
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# CLI configuration overrides
+.terraformrc
+terraform.rc
+
+# OS / editor noise
+.DS_Store
+*.swp
+*~

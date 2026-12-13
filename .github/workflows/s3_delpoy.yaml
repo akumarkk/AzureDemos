@@ -46,13 +46,18 @@ jobs:
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: "1.9.8"
+          terraform_version: "1.10.5"
 
       - name: Terraform Init
-        run: terraform init -input=false
+        run: >-
+          terraform init -input=false
+          -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          -backend-config="key=terraf/workspace/terraform.tfstate"
+          -backend-config="region=us-west-2"
+          -backend-config="use_lockfile=true"
 
       - name: Select or Create dev Workspace
-        run: terraform workspace select dev || terraform workspace new dev
+        run: terraform workspace select -or-create dev
 
       - name: Terraform Plan (dev)
         run: terraform plan -input=false -no-color -out=dev.tfplan
@@ -85,13 +90,18 @@ jobs:
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: "1.9.8"
+          terraform_version: "1.10.5"
 
       - name: Terraform Init
-        run: terraform init -input=false
+        run: >-
+          terraform init -input=false
+          -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          -backend-config="key=terraf/workspace/terraform.tfstate"
+          -backend-config="region=us-west-2"
+          -backend-config="use_lockfile=true"
 
       - name: Select or Create prod Workspace
-        run: terraform workspace select prod || terraform workspace new prod
+        run: terraform workspace select -or-create prod
 
       - name: Terraform Plan (prod)
         run: terraform plan -input=false -no-color -out=prod.tfplan

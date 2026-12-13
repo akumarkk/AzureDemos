@@ -13,6 +13,32 @@
 
 1. **GitHub Actions requests an OIDC JWT token** from `https://token.actions.githubusercontent.com` (requires `permissions: id-token: write` in the workflow).
 2. **GitHub sends `AssumeRoleWithWebIdentity` (`POST`) to AWS STS** (`sts.amazonaws.com` or regional STS endpoint) with the signed token (`WebIdentityToken`).
+ The OIDC $\rightarrow$ AWS STS Request (POST)
+ ```
+POST / HTTP/1.1
+Host: sts.us-west-2.amazonaws.com
+Content-Type: application/x-www-form-urlencoded; charset=utf-8
+X-Amz-Date: 20261213T070500Z
+
+Action=AssumeRoleWithWebIdentity
+&RoleArn=arn%3Aaws%3Aiam%3A%3Aacc-no%3Arole%2FGitHubActionsTerraformRole
+&RoleSessionName=GitHubActions-AzureDemos
+&WebIdentityToken=eyJhbGciOiJSUzI1NiIsImtpZCI6Ii4uLiJ9.<payload_with_sub_and_aud>.<signature>
+&Version=2011-06-15
+
+
+
+ ```
+
+ ```
+{
+  "iss": "https://token.actions.githubusercontent.com",
+  "aud": "sts.amazonaws.com",
+  "sub": "repo:akumarkk/AzureDemos:ref:refs/heads/main",
+  "repository": "akumarkk/AzureDemos",
+  "actor": "akumarkk"
+}
+ ```
 3. **AWS STS evaluates the IAM Role's Trust Policy** against:
    - **Issuer (`Principal.Federated`):** `arn:aws:iam::<accounno>:oidc-provider/token.actions.githubusercontent.com`
    - **Audience (`aud`):** `sts.amazonaws.com`
@@ -20,6 +46,28 @@
 4. **AWS STS returns temporary credentials** (`AccessKeyId`, `SecretAccessKey`, `SessionToken`) for the `Maximum session duration` (currently `1 hour`).
 5. **Terraform / AWS CLI signs API calls with SigV4** (`GET`, `PUT`, `POST`, `DELETE`) using the temporary session token and the permissions attached to the IAM Role.
 
+Once authenticated, Terraform or AWS CLI sends SigV4-signed requests using those temporary credentials. Because GitHubActionsTerraformRole currently has AmazonS3FullAccess attached, S3 operations map cleanly to standard HTTP methods:
+```
+GET /terraform.tfstate HTTP/1.1
+Host: my-tfstate-bucket.s3.us-west-2.amazonaws.com
+x-amz-date: 20261213T070505Z
+x-amz-security-token: IQoJb3JpZ2luX2Vj...
+Authorization: AWS4-HMAC-SHA256 Credential=ASIA.../20261213/us-west-2/s3/aws4_request, SignedHeaders=host;x-amz-date;x-amz-security-token, Signature=...
+
+```
+
+PUT (Upload/write an S3 object or update state):
+```
+PUT /terraform.tfstate HTTP/1.1
+Host: my-tfstate-bucket.s3.us-west-2.amazonaws.com
+Content-Type: application/json
+x-amz-date: 20261213T070510Z
+x-amz-security-token: IQoJb3JpZ2luX2Vj...
+Authorization: AWS4-HMAC-SHA256 Credential=ASIA.../20261213/us-west-2/s3/aws4_request, SignedHeaders=content-type;host;x-amz-date;x-amz-security-token, Signature=...
+
+{"version": 4, "resources": []}
+
+```
 ---
 
 ## Key IAM Concepts & Gotchas

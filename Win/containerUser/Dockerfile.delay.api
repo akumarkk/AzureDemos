@@ -1,0 +1,25 @@
+# escape=`
+FROM mcr.microsoft.com/dotnet/sdk:10.0-windowsservercore-ltsc2025 AS build
+WORKDIR C:\src
+
+COPY DelayApp/DelayApp.csproj DelayApp/
+RUN dotnet restore DelayApp/DelayApp.csproj
+
+COPY DelayApp/ DelayApp/
+RUN dotnet publish DelayApp/DelayApp.csproj -c Release -r win-x64 --self-contained true -o C:/app/publish
+
+FROM mcr.microsoft.com/windows/servercore/iis:windowsservercore-ltsc2025
+
+SHELL ["powershell", "-Command", "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue';"]
+
+# Optional: remove default IIS content if replacing the root site
+RUN Remove-Item -Recurse -Force C:\inetpub\wwwroot\*
+
+# Copy your published API files into IIS
+WORKDIR /inetpub/wwwroot
+#COPY ./publish/ .
+
+# Copy self-contained DelayApp
+COPY --from=build C:\app\publish C:\DelayApp
+
+EXPOSE 80

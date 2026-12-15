@@ -12,14 +12,28 @@ FROM mcr.microsoft.com/windows/servercore/iis:windowsservercore-ltsc2025
 
 SHELL ["powershell", "-Command", "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue';"]
 
-# Optional: remove default IIS content if replacing the root site
+# Install .NET 10 Windows Hosting Bundle (includes AspNetCoreModuleV2 for IIS)
+RUN Invoke-WebRequest -Uri 'https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/10.0.16/dotnet-hosting-10.0.16-win.exe' -OutFile C:\dotnet-hosting.exe; `
+    $p = Start-Process -FilePath C:\dotnet-hosting.exe -ArgumentList '/install', '/quiet', '/norestart' -Wait -PassThru; `
+    if ($p.ExitCode -notin 0, 3010) { throw ('Hosting bundle install failed with exit code ' + $p.ExitCode) }; `
+    Remove-Item -Force C:\dotnet-hosting.exe; `
+    net stop was /y; net start w3svc
+
+# Remove default IIS content and copy published DelayAppweb into IIS root
 RUN Remove-Item -Recurse -Force C:\inetpub\wwwroot\*
 
-# Copy your published API files into IIS
 WORKDIR /inetpub/wwwroot
-COPY C:/app/publish .
+COPY --from=build C:\app\publish C:\inetpub\wwwroot
 
-# Copy self-contained DelayApp
-COPY --from=build C:\app\publish C:\DelayApp
+# Create non-admin ContainerUser and run IIS DefaultAppPool (w3wp.exe / DelayAppweb.exe) as ContainerUser
+RUN $pw = (-join ((65..90) + (97..122) + (48..57) | Get-Random -Count 24 | ForEach-Object {[char]$_})) + '!aA1'; `
+    New-LocalUser -Name 'ContainerUser' -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires; `
+    Add-LocalGroupMember -Group 'Users' -Member 'ContainerUser'; `
+    Add-LocalGroupMember -Group 'IIS_IUSRS' -Member 'ContainerUser'; `
+    icacls C:\inetpub\wwwroot /grant 'ContainerUser:(OI)(CI)(RX)' /T; `
+    Import-Module WebAdministration; `
+    Set-ItemProperty IIS:\AppPools\DefaultAppPool -Name processModel.identityType -Value 3; `
+    Set-ItemProperty IIS:\AppPools\DefaultAppPool -Name processModel.userName -Value 'ContainerUser'; `
+    Set-ItemProperty IIS:\AppPools\DefaultAppPool -Name processModel.password -Value $pw
 
 EXPOSE 80

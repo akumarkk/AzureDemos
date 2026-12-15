@@ -1,3 +1,7 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -32,6 +36,30 @@ app.MapGet("/weatherforecast", () =>
     return forecast;
 })
 .WithName("GetWeatherForecast");
+
+app.MapGet("/info", () =>
+{
+    var asm = Assembly.GetExecutingAssembly();
+    var asmName = asm.GetName();
+    var infoVersion = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+    var windowsIdentity = OperatingSystem.IsWindows() ? WindowsIdentity.GetCurrent().Name : null;
+
+    return new
+    {
+        User = $"{Environment.UserDomainName}\\{Environment.UserName}",
+        WindowsIdentity = windowsIdentity,
+        Environment.IsPrivilegedProcess,
+        Environment.MachineName,
+        Environment.ProcessId,
+        Environment.ProcessPath,
+        AssemblyName = asmName.Name,
+        AssemblyVersion = asmName.Version?.ToString(),
+        InformationalVersion = infoVersion,
+        RuntimeInformation.FrameworkDescription,
+        RuntimeInformation.OSDescription
+    };
+})
+.WithName("GetInfo");
 
 app.Run();
 

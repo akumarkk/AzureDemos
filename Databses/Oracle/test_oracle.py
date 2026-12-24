@@ -59,7 +59,36 @@ class OracleTestSimple:
         found, missing = self.mapper.print_status()
         return missing == 0
     
-    def test_oracledb(self) -> bool:
+    def show_accessible_schemas(self, cursor) -> None:
+        """Show the database context and other owners with accessible tables."""
+        cursor.execute("""
+            SELECT SYS_CONTEXT('USERENV', 'DB_NAME'),
+                   SYS_CONTEXT('USERENV', 'CON_NAME'),
+                   SYS_CONTEXT('USERENV', 'SERVICE_NAME'),
+                   USER
+            FROM dual
+        """)
+        db_name, con_name, service_name, current_user = cursor.fetchone()
+        print(f"\nDatabase: {db_name}")
+        print(f"Container: {con_name}")
+        print(f"Service: {service_name}")
+        print(f"Current user: {current_user}")
+
+        cursor.execute("""
+            SELECT owner, COUNT(*)
+            FROM all_tables
+            WHERE owner <> USER
+            GROUP BY owner
+            ORDER BY owner
+        """)
+        rows = cursor.fetchall()
+        print("\nOther schemas with accessible tables:")
+        if not rows:
+            print("  None")
+        for owner, table_count in rows:
+            print(f"  {owner}: {table_count} table(s)")
+
+    def test_oracledb(self, schemas: bool = False) -> bool:
         """Test connection with oracledb library."""
         try:
             import oracledb
@@ -89,33 +118,35 @@ class OracleTestSimple:
             print(f"   User: {creds['user']}")
             print(f"   Service: {creds['service_name']}")
             
-            # Quick queries
-            cursor = conn.cursor()
-            
-            # DB version
-            cursor.execute("SELECT * FROM v$version WHERE banner LIKE 'Oracle Database%' AND ROWNUM = 1")
-            result = cursor.fetchone()
-            if result:
-                print(f"\n📊 {result[0]}")
-            
-            # DB time
-            cursor.execute("SELECT SYSDATE FROM dual")
-            print(f"📅 {cursor.fetchone()[0]}")
-            
-            # Schema info
-            cursor.execute("SELECT COUNT(*) FROM user_tables")
-            print(f"📋 Tables: {cursor.fetchone()[0]}")
-            
-            cursor.close()
-            conn.close()
+            try:
+                cursor = conn.cursor()
+                try:
+                    if schemas:
+                        self.show_accessible_schemas(cursor)
+                    else:
+                        # Quick queries
+                        cursor.execute("SELECT * FROM v$version WHERE banner LIKE 'Oracle Database%' AND ROWNUM = 1")
+                        result = cursor.fetchone()
+                        if result:
+                            print(f"\n📊 {result[0]}")
+
+                        cursor.execute("SELECT SYSDATE FROM dual")
+                        print(f"📅 {cursor.fetchone()[0]}")
+
+                        cursor.execute("SELECT COUNT(*) FROM user_tables")
+                        print(f"📋 Tables: {cursor.fetchone()[0]}")
+                finally:
+                    cursor.close()
+            finally:
+                conn.close()
             
             return True
             
         except Exception as e:
-            print(f"❌ Connection failed: {e}")
+            print(f"❌ Connection or query failed: {e}")
             return False
     
-    def test_cx_oracle(self) -> bool:
+    def test_cx_oracle(self, schemas: bool = False) -> bool:
         """Test connection with cx_Oracle library."""
         try:
             import cx_Oracle
@@ -141,12 +172,18 @@ class OracleTestSimple:
             
             print("✅ Connected with cx_Oracle")
             
-            cursor = conn.cursor()
-            cursor.execute("SELECT SYSDATE FROM dual")
-            print(f"📅 {cursor.fetchone()[0]}")
-            
-            cursor.close()
-            conn.close()
+            try:
+                cursor = conn.cursor()
+                try:
+                    if schemas:
+                        self.show_accessible_schemas(cursor)
+                    else:
+                        cursor.execute("SELECT SYSDATE FROM dual")
+                        print(f"📅 {cursor.fetchone()[0]}")
+                finally:
+                    cursor.close()
+            finally:
+                conn.close()
             
             return True
             
@@ -154,12 +191,13 @@ class OracleTestSimple:
             print(f"❌ cx_Oracle failed: {e}")
             return False
     
-    def run(self, environment: str = 'QA') -> bool:
+    def run(self, environment: str = 'QA', schemas: bool = False) -> bool:
         """
         Run the test.
         
         Args:
             environment: Environment to test (QA, PROD, DEV)
+            schemas: Show database context and accessible table owners
             
         Returns:
             True if test passed
@@ -181,10 +219,10 @@ class OracleTestSimple:
             return False
         
         # Test connection
-        success = self.test_oracledb()
+        success = self.test_oracledb(schemas)
         
         if not success:
-            success = self.test_cx_oracle()
+            success = self.test_cx_oracle(schemas)
         
         # Summary
         print("\n" + "=" * 75)
@@ -192,7 +230,7 @@ class OracleTestSimple:
             print("✅ Test passed!")
         else:
             print("❌ Test failed!")
-            print("Install: pip install oracledb")
+            print("Check the errors above and verify your connection settings.")
         print("=" * 75 + "\n")
         
         return success
@@ -210,6 +248,7 @@ Examples:
   python test_oracle.py                 # Test QA environment
   python test_oracle.py --env prod      # Test PROD environment
   python test_oracle.py --env dev       # Test DEV environment
+  python test_oracle.py --env QA_SFO --schemas  # Show accessible table owners
   python test_oracle.py --list          # List all environments
         """
     )
@@ -224,6 +263,11 @@ Examples:
         action='store_true',
         help='List all configured environments'
     )
+    parser.add_argument(
+        '--schemas',
+        action='store_true',
+        help='Show database context and other schemas with accessible tables'
+    )
     
     args = parser.parse_args()
     
@@ -235,7 +279,7 @@ Examples:
             return
         
         tester = OracleTestSimple()
-        success = tester.run(args.env)
+        success = tester.run(args.env, schemas=args.schemas)
         sys.exit(0 if success else 1)
         
     except Exception as e:
